@@ -55,8 +55,13 @@ jobs:
           pip install -r requirements.txt
           # Chromium for the Al Jazeera liveblog render (see _render_liveblog_html). Best-effort:
           # if this fails the pipeline still runs, just without the browser-rendered liveblog.
-          python -m playwright install --with-deps chromium || \
-            echo "playwright chromium install failed; liveblog browser render disabled"
+          # Browser first, system libraries second and best-effort. With --with-deps in one
+          # command, a single missing apt package (five font packages vanished from the
+          # runner image on 2026-12-10) aborted the whole install and left no browser.
+          python -m playwright install chromium || \
+            echo "playwright chromium download failed; liveblog browser render disabled"
+          python -m playwright install-deps chromium || \
+            echo "some playwright system packages missing; continuing"
 
       # Before the pipeline, so a lapse in cost recording is caught by a red
       # run rather than by a cost sheet that quietly reads zero months later.
@@ -98,7 +103,8 @@ jobs:
           # once-per-day delivery guard and does not mark the day delivered, so it neither is
           # blocked by nor blocks the real scheduled send. Empty for scheduled/normal runs.
           ALLOW_RESEND: ${{ github.event.inputs.digest_to != '' && '1' || '' }}
-          # Manual "force" box: bypasses the weekend skip in run.py (not the delivered guard).
+          # Manual "force" box: bypasses the weekend skip and the thin-collection stop in run.py
+          # (not the delivered guard).
           FORCE_RUN: ${{ github.event.inputs.force == 'true' && '1' || '' }}
           # Generic SMTP delivery (original Iran config; used only if Gmail is unset).
           REVIEWER_EMAIL: ${{ secrets.REVIEWER_EMAIL }}
@@ -161,5 +167,10 @@ jobs:
             echo "No archive or metrics changes to commit."
           else
             git commit -m "chore: update news archive + run metrics ($(date -u +%Y-%m-%d))"
-            git push
+            # main may have moved while the run was going (a merge mid-run on 2026-12-10
+            # rejected the push). Rebase onto it and retry a few times.
+            for i in 1 2 3; do
+              if git pull --rebase origin "${GITHUB_REF_NAME}"; then git push && break; else git rebase --abort; fi
+              sleep $((i * 5))
+            done
           fi

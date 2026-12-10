@@ -184,4 +184,10 @@ if __name__ == "__main__":
     if "--selftest" in sys.argv:
         _selftest()
     else:
-        build_weekly()
+        from zoneinfo import ZoneInfo
+        _now = datetime.now(ZoneInfo("America/New_York"))
+        if _now.weekday() != 4 and os.environ.get("FORCE_RUN", "") in ("", "0", "false", "False"):
+            print(f"Skipping weekly: {_now:%A %Y-%m-%d} ET is not a Friday. "
+                  "Tick 'force' on a manual run to override. No API call, no email.")
+        else:
+            build_weekly()

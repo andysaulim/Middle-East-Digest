@@ -5,10 +5,16 @@ name: Iran War Update — Weekly
 # on the archive, so it does not commit anything back.
 
 on:
-  schedule:
-    # 21:00 UTC Fridays = 5:00 PM ET during EDT (4:00 PM during EST).
-    - cron: "0 21 * * 5"
+  # Triggered only by the external scheduler (docs/RELIABLE_SCHEDULING.md), Fridays at
+  # 16:00 America/New_York. The GitHub cron that used to live here fired hours late (Thursday
+  # 9:42 PM ET on 2026-12-04). weekly.py skips any run that is not on a Friday in ET.
   workflow_dispatch:
+    inputs:
+      force:
+        description: "Run even if today is not Friday (ET)."
+        type: boolean
+        required: false
+        default: false
 
 jobs:
   weekly:
@@ -39,6 +45,7 @@ jobs:
           GMAIL_APP_PASS: ${{ secrets.GMAIL_APP_PASS }}
           GMAIL_FROM: ${{ secrets.GMAIL_FROM }}
           DIGEST_TO: ${{ secrets.DIGEST_TO }}
+          FORCE_RUN: ${{ github.event.inputs.force == 'true' && '1' || '' }}
           # Generic SMTP fallback (used only if Gmail is unset).
           REVIEWER_EMAIL: ${{ secrets.REVIEWER_EMAIL }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
