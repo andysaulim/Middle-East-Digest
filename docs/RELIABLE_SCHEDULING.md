@@ -25,6 +25,16 @@ trigger before it collects anything or calls Claude:
 
 A manual run with **digest_to** filled in is a deliberate resend and skips both guards.
 
+A third stop guards quality: if Google News returns fewer than 50 items or the whole
+collection fewer than 100 (a normal day is 500 to 1,000+), the source sites have refused that
+runner. The run stops before calling Claude, sends nothing, does not mark the day delivered,
+and fails red so GitHub emails you. Re-run it; tick **force** to send regardless.
+
+**The Friday Week in Review** (`.github/workflows/iran-weekly.yml`) has no GitHub cron
+either. Add a second job in the same scheduler: Fridays at **16:00 America/New_York**, same
+URL with `iran-weekly.yml` in place of `iran-brief.yml`, same token and body. `weekly.py`
+skips any run that is not on a Friday in ET.
+
 ## What you are setting up
 
 An external cron service fires once each weekday morning and sends an authenticated

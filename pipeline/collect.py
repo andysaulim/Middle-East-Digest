@@ -186,9 +186,30 @@ GDELT_QUERY = '(Iran (Hormuz OR Houthi OR nuclear OR strike))'
 
 # --- Helpers --------------------------------------------------------------
 
-def _fetch(url, timeout=30):
-    req = urllib.request.Request(url, headers=UA)
-    return urllib.request.urlopen(req, timeout=timeout).read()
+def _fetch(url, timeout=30, retries=2):
+    """GET with a short backoff on rate limits and server errors (429, 5xx).
+
+    On 2026-12-10 a runner got 429 from every Google News query; a single 5-15 s pause is often
+    enough to clear a burst limit. Other errors (403, 404) are not retried.
+    """
+    import urllib.error
+    for attempt in range(retries + 1):
+        req = urllib.request.Request(url, headers=UA)
+        try:
+            return urllib.request.urlopen(req, timeout=timeout).read()
+        except urllib.error.HTTPError as e:
+            if attempt >= retries or not (e.code == 429 or e.code >= 500):
+                raise
+            try:
+                wait = min(int(e.headers.get("Retry-After") or 0), 30)
+            except ValueError:
+                wait = 0
+            time.sleep(wait or (5, 15)[min(attempt, 1)])
+
+
+# Filled by collect(): how many items each source group returned this run. run.py reads it to
+# refuse to send a brief built from a gutted collection (see MIN_GNEWS_ITEMS there).
+SOURCE_COUNTS = {}
 
 
 def _clean(text):
@@ -898,9 +919,21 @@ def collect():
     print(f"Collecting Iran War Update items for {date_str} (UTC) — {window}")
 
     items = []
+    SOURCE_COUNTS.clear()
     print("Google News queries:")
-    for q in GOOGLE_NEWS_QUERIES:
-        items += from_google_news(q, days=days)
+    empty_streak = 0
+    for i, q in enumerate(GOOGLE_NEWS_QUERIES):
+        got = from_google_news(q, days=days)
+        items += got
+        SOURCE_COUNTS["google_news"] = SOURCE_COUNTS.get("google_news", 0) + len(got)
+        # Every query normally returns items. Six empty in a row means Google is refusing this
+        # runner; stop rather than spend minutes on retries that will fail the same way.
+        empty_streak = 0 if got else empty_streak + 1
+        if empty_streak >= 6:
+            print(f"  [rss] Google News returned nothing for 6 queries in a row; "
+                  f"skipping the remaining {len(GOOGLE_NEWS_QUERIES) - i - 1}.")
+            break
+        time.sleep(1)   # pace the queries; a tight burst invites 429s
     print("Al Jazeera:")
     for name, url in ALJAZEERA_PAGES:
         items += from_aljazeera(name, url)
@@ -934,6 +967,7 @@ def collect():
     # Cross-source dedupe (exact title, canonical URL, then fuzzy title overlap), keeping the
     # stronger source on each collision.
     raw = len(items)
+    SOURCE_COUNTS["raw"] = raw
     deduped = _dedupe(items)
     print(f"\n{raw} raw -> {len(deduped)} after dedupe")
 

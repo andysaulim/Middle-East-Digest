@@ -21,6 +21,14 @@ import collect
 import render
 import deliver
 
+# A normal weekday run collects 500-1,000+ raw items, most of them from Google News. On
+# 2026-12-10 a runner was refused by nearly every source and the brief went out with six
+# bullets. Below these floors the run stops BEFORE the Claude call and fails red, so GitHub
+# emails the owner and a manual re-run (on a fresh runner) can send the real brief. The day is
+# not marked delivered, so nothing blocks that re-run. FORCE_RUN=1 sends anyway.
+MIN_GNEWS_ITEMS = 50
+MIN_RAW_ITEMS = 100
+
 # One JSON line per run: tokens, cost, whether it delivered. Committed by the
 # workflow, so the spend history outlives job logs, which expire.
 METRICS_JSONL = Path(__file__).resolve().parent / "metrics.jsonl"
@@ -77,6 +85,17 @@ def main():
             return
 
     collect.collect()
+
+    counts = collect.SOURCE_COUNTS
+    thin = (counts.get("google_news", 0) < MIN_GNEWS_ITEMS
+            or counts.get("raw", 0) < MIN_RAW_ITEMS)
+    forced = os.environ.get("FORCE_RUN", "") not in ("", "0", "false", "False")
+    if thin and not no_digest and not forced:
+        print(f"\nCollection too thin to send: {counts.get('google_news', 0)} Google News items "
+              f"(floor {MIN_GNEWS_ITEMS}), {counts.get('raw', 0)} raw (floor {MIN_RAW_ITEMS}). "
+              "Sources likely blocked this runner. No API call, no email, day NOT marked "
+              "delivered. Re-run the workflow (tick 'force' to send regardless).")
+        sys.exit(1)
 
     if no_digest:
         print("\n--no-digest: skipping the Claude formatting step.")
