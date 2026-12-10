@@ -2,26 +2,28 @@
 
 ## Why this exists
 
-The brief is triggered by GitHub Actions `schedule:` crons in
+The brief used to be triggered by GitHub Actions `schedule:` crons in
 `.github/workflows/iran-brief.yml`. GitHub is explicit that scheduled workflows are
 **best-effort**: under load a run can be delayed by an hour or more, fired late, or **dropped
 entirely**. We have seen all three:
 
-- **2026-08-27** — the morning slot was dropped, then fired ~10 hours late in the evening.
-- **2026-08-28** — *every* morning slot was dropped; no run fired at all.
+- **2026-08-27**: the morning slot was dropped, then fired ~10 hours late in the evening.
+- **2026-08-28**: *every* morning slot was dropped; no run fired at all.
+- **2026-12-08 to 12-10**: the four backup slots fired 14 to 15 hours late, after midnight ET.
+  On 12-10 a slot started at 00:03 ET, collected the four items published in the first three
+  minutes of the new day, emailed them as that day's brief, and marked 12-10 delivered, which
+  would have blocked the real morning brief.
 
-Two mitigations already live in the repo:
+**As of 2026-12-10 the GitHub crons are gone.** The external scheduler below is the only
+trigger, so there is one run a day. Two guards in `pipeline/run.py` stop a stray or duplicate
+trigger before it collects anything or calls Claude:
 
-1. **Once-per-day delivery guard** (`pipeline/deliver.py`) — records the delivered date in the
-   archive DB and skips any later send for a date already delivered, so a late or duplicate
-   slot never re-emails the team.
-2. **Staggered backup crons** (12:10, 13:10, 14:10, 15:10 UTC) — several attempts across the
-   morning, deduped by the guard.
+1. **Already delivered:** the once-per-day record (`pipeline/deliver.py`, kept in both the
+   Actions cache and the archive DB) ends the run at once if today's brief has gone out.
+2. **Weekend:** Saturday and Sunday ET runs end at once; the Monday brief carries the weekend.
+   Tick **force** on a manual run to override.
 
-Those reduce the damage but **cannot force GitHub to fire a cron it decided to skip**. The
-only way to make the morning send reliable is to trigger it from an **external scheduler** that
-calls GitHub's `workflow_dispatch` API on time. That is what this document sets up. The GitHub
-crons stay as a free redundant fallback; the guard makes the extra triggers harmless.
+A manual run with **digest_to** filled in is a deliberate resend and skips both guards.
 
 ## What you are setting up
 
@@ -112,7 +114,7 @@ export default {
 
 Store the token with `wrangler secret put GH_DISPATCH_TOKEN`. Cloudflare cron triggers are
 fixed-UTC like GitHub's, so if you use a Worker you still adjust the hour by one at the DST
-switch (or schedule both 12:10 and 13:10 UTC and let the guard dedupe). cron-job.org's
+switch (a second trigger the same morning is harmless: it ends before collecting). cron-job.org's
 timezone support avoids that entirely, which is why it's the simpler default.
 
 ## Step 3 — Verify
@@ -122,9 +124,8 @@ timezone support avoids that entirely, which is why it's the simpler default.
    appears under the repo's **Actions** tab with event **workflow_dispatch**.
 3. Let it finish (~10–15 min) and confirm the brief arrives.
 
-Once verified, the external trigger is your primary on-time send and the GitHub crons are the
-backup. Nothing double-sends: whichever fires first marks the day delivered and the guard
-suppresses the rest.
+Once verified, the external trigger is the only scheduled send. If it ever fires twice, the
+second run sees the day marked delivered and ends before collecting.
 
 ## Rotating the token
 

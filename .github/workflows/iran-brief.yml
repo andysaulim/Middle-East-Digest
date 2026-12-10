@@ -6,26 +6,23 @@ name: Iran War Update
 # back to the repo so the queryable corpus (and weekly trends) persist across runs.
 
 on:
-  schedule:
-    # 12:10 UTC on weekdays = 8:10 AM ET during EDT (7:10 AM during EST). GitHub delays
-    # scheduled runs (often 30-60+ min) and the pipeline itself takes ~15 min, so we start
-    # ~50 min early and off the top of the hour to land the brief around 9:00 AM ET.
-    - cron: "10 12 * * 1-5"
-    # Backup slots at ~1, 2, and 3 hours later. GitHub's scheduled crons are best-effort and can
-    # DROP a slot — or, as on 2026-08-28, every slot in a morning — so we stagger several attempts.
-    # The once-per-day delivery guard (deliver.py) makes each later slot a no-op once one has
-    # already sent, so at most one brief goes out per calendar day no matter how many slots fire.
-    # These GitHub crons are a free redundant layer; the reliable trigger is the external
-    # scheduler in docs/RELIABLE_SCHEDULING.md, which hits workflow_dispatch on time.
-    - cron: "10 13 * * 1-5"
-    - cron: "10 14 * * 1-5"
-    - cron: "10 15 * * 1-5"
+  # ONE trigger, ONE run a day. The external scheduler in docs/RELIABLE_SCHEDULING.md calls
+  # workflow_dispatch each weekday morning. The GitHub schedule: crons that used to live here
+  # were removed on 2026-12-10: GitHub fired them 14+ hours late, after midnight ET, where a
+  # run dated the next day collected ~4 items, emailed them, and marked that day delivered,
+  # which then blocked the real morning brief. run.py also exits before collecting (and before
+  # spending any tokens) if the day is already delivered or falls on a weekend.
   workflow_dispatch:
     inputs:
       digest_to:
         description: "Override recipient(s) for this run only (comma-separated). Blank = default list."
         required: false
         default: ""
+      force:
+        description: "Run even on a weekend (normal runs skip Saturday and Sunday)."
+        type: boolean
+        required: false
+        default: false
 
 # Needed so the "Commit archive" step can push data/archive.db back to the branch.
 permissions:
@@ -101,6 +98,8 @@ jobs:
           # once-per-day delivery guard and does not mark the day delivered, so it neither is
           # blocked by nor blocks the real scheduled send. Empty for scheduled/normal runs.
           ALLOW_RESEND: ${{ github.event.inputs.digest_to != '' && '1' || '' }}
+          # Manual "force" box: bypasses the weekend skip in run.py (not the delivered guard).
+          FORCE_RUN: ${{ github.event.inputs.force == 'true' && '1' || '' }}
           # Generic SMTP delivery (original Iran config; used only if Gmail is unset).
           REVIEWER_EMAIL: ${{ secrets.REVIEWER_EMAIL }}
           SMTP_HOST: ${{ secrets.SMTP_HOST }}
