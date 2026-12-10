@@ -164,7 +164,8 @@ The first fully-configured style wins; if none is, it falls back to local mode.
   the 12–25 target, the prestige list).
 - **House format:** the formatter rules live in `digest.py`'s `SYSTEM_PROMPT`, kept in sync
   with `../Iran War Update — Formatter Prompt.md`.
-- **Schedule / send time:** the `cron` line in the workflow.
+- **Schedule / send time:** the external scheduler (`docs/RELIABLE_SCHEDULING.md`), set to
+  08:40 America/New_York, Monday to Friday. The workflow has no GitHub cron of its own.
 
 ## The queryable archive (the payoff over an email thread)
 

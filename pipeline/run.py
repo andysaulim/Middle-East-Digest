@@ -2,7 +2,7 @@
 run.py — Iran War Update, orchestrator
 
 Runs the full pipeline in order: collect -> digest -> render -> deliver.
-This is the entry point the GitHub Actions cron calls once a day.
+This is the entry point the workflow calls once each weekday morning.
 
 Local dry run (collect + render only, no API key needed):
     python run.py --no-digest
@@ -11,6 +11,7 @@ Full run:
 """
 
 import json
+import os
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -46,8 +47,34 @@ def _record_metrics(sent: bool) -> None:
         print(f"  [cost] metrics not recorded (non-fatal): {e}")
 
 
+def _skip_reason():
+    """Why this run should stop before collecting, or None to go ahead.
+
+    Checked first so a duplicate or stray trigger costs no Claude tokens and sends nothing.
+    A manual override run (digest_to set, ALLOW_RESEND=1) is never skipped: it is a deliberate
+    resend. FORCE_RUN=1 (the workflow's "force" box) bypasses only the weekend skip.
+    """
+    if deliver._is_override_run():
+        return None
+    now_et = datetime.now(ZoneInfo("America/New_York"))
+    if now_et.weekday() >= 5 and os.environ.get("FORCE_RUN", "") in ("", "0", "false", "False"):
+        return (f"{now_et:%A} {now_et:%Y-%m-%d} ET is a weekend; the Monday brief carries it. "
+                "Tick 'force' on a manual run to override.")
+    today = deliver._brief_date_str()
+    if deliver._delivered_today(today):
+        return (f"the brief for {today} has already gone out. "
+                "Set digest_to on a manual run to resend.")
+    return None
+
+
 def main():
     no_digest = "--no-digest" in sys.argv
+
+    if not no_digest:
+        reason = _skip_reason()
+        if reason:
+            print(f"Skipping run, no collection, no API calls: {reason}")
+            return
 
     collect.collect()
 
@@ -60,8 +87,7 @@ def main():
     try:
         md_path = digest.build_brief()
         html_path = render.render(md_path)
-        deliver.deliver(html_path)
-        delivered = True
+        delivered = deliver.deliver(html_path)
     finally:
         # In the finally block on purpose: a run that spent tokens and then
         # failed to deliver is exactly the run whose cost you want recorded.

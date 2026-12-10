@@ -211,7 +211,7 @@ def deliver(html_path=None, subject=None, daily_guard=True):
     if guard_on and _delivered_today(today):
         print(f"Already delivered the brief for {today}; skipping duplicate send "
               "(set ALLOW_RESEND=1 to force). No email sent.")
-        return
+        return False
 
     # 0) Outlook / Microsoft Graph draft (preferred when fully configured). Best-effort: on
     #    any error, log and fall through to Gmail so a misconfigured Graph never drops the run.
@@ -226,7 +226,7 @@ def deliver(html_path=None, subject=None, daily_guard=True):
             print(f"Draft created in Outlook mailbox {ms_mailbox} via Microsoft Graph")
             if guard_on and substantive:
                 _mark_delivered(today)
-            return
+            return True
         except Exception as e:
             print(f"Outlook/Graph delivery failed ({e!r}); falling back to Gmail/SMTP.")
 
@@ -247,7 +247,7 @@ def deliver(html_path=None, subject=None, daily_guard=True):
         print(f"Draft emailed to {', '.join(recipients)} via Gmail ({gmail_user})")
         if guard_on and substantive:
             _mark_delivered(today)
-        return
+        return True
 
     # 2) Generic SMTP (original Iran config).
     if recipients and smtp_host and smtp_user and smtp_pass:
@@ -261,7 +261,7 @@ def deliver(html_path=None, subject=None, daily_guard=True):
         print(f"Draft emailed to {', '.join(recipients)} via {smtp_host}")
         if guard_on and substantive:
             _mark_delivered(today)
-        return
+        return True
 
     # 4) Local mode.
     print("No email credentials set -> local mode. Open and send this file yourself:")
@@ -269,6 +269,7 @@ def deliver(html_path=None, subject=None, daily_guard=True):
     print("  Gmail path needs GMAIL_USER, GMAIL_APP_PASS, DIGEST_TO;")
     print("  generic SMTP path needs SMTP_HOST, SMTP_USER, SMTP_PASS, REVIEWER_EMAIL.")
     print(f"  {html_path}")
+    return False
 
 
 def _selftest():
