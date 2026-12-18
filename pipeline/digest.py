@@ -237,14 +237,21 @@ Produce the day's brief. Steps:
 6. SOURCING: if a cluster has two or more independent outlets, it is corroborated; pick the
    strongest source for the link. If an item rests on a single source and is load-bearing
    (a death toll, a strike, an official position), append ` [single-source]`.
-7. PRESTIGE (source tiers): prefer the strongest available outlet for each link. Tier one —
+7. PRESTIGE (source tiers): among the items you were given, prefer the strongest outlet for
+   each link (see rule 8: only ever an item's own URL). Tier one —
    Reuters, Al Jazeera, Axios, The Wall Street Journal, The New York Times. Tier two — The
    National, L'Orient Today, The Times of Israel, Haaretz, and U.S. Treasury or State
    Department statements. Tier three — The Washington Post, Asharq Al-Awsat, Syria's SANA,
    Al-Monitor. Do not drop a genuinely significant development a tier-one or tier-two outlet
    reported.
-8. Only use URLs present in the input. Never invent a link, a quote, a number, or an event
-   not present in an item's title or summary.
+8. LINKS. Every news bullet MUST carry exactly one Markdown hyperlink on its main verb, and
+   the URL must be copied EXACTLY, character for character, from the "url" field of an item
+   in the input, query string included. Never build, shorten, guess, or "upgrade" a URL: if
+   the only item for a story is an al-monitor.com URL, link that URL even though you expect a
+   tier-one outlet also covered it, because a URL you were not given is a fabricated link and
+   the whole draft is rejected. A bullet with no link is also rejected. If you cannot link a
+   story to a URL you were given, leave the story out. Never invent a link, a quote, a
+   number, or an event not present in an item's title or summary.
 
 Mechanics: U.S. and U.K. keep periods. Spell out percentages ("42 percent"). Serial comma.
 No em-dashes. Numerals for specific figures.
@@ -351,8 +358,23 @@ def ensure_sections(brief_md):
     return "\n".join(out).strip()
 
 
-def _generate(client, model, slim, date_label):
-    """One drafting pass with a given model. Returns the brief Markdown."""
+def _retry_feedback(critical):
+    """Tell the model exactly why its last draft was rejected. Retries used to be blind
+    regenerations from the same prompt, so the same slip (an invented URL) could recur on every
+    attempt; on 2026-12-18 three Opus drafts cost $2 and the one that passed had no links."""
+    return (
+        "Your previous draft was REJECTED by automatic validation: " + "; ".join(critical)
+        + ".\n\nWrite the complete brief again and fix exactly that. Copy every URL "
+        "character for character from the matching item's \"url\" field: never build, shorten "
+        "or guess a URL, and never swap in another outlet's address (if the only item for a "
+        "story is from al-monitor.com, link that URL, not a reuters.com one you expect exists). "
+        "Every news bullet must keep a Markdown hyperlink on its main verb. Drop a story "
+        "rather than link a URL you were not given.")
+
+
+def _generate(client, model, slim, date_label, feedback=None):
+    """One drafting pass with a given model. Returns the brief Markdown. `feedback`, on a
+    retry, is why the previous draft was rejected (see _retry_feedback)."""
     import anthropic
     # Disable extended thinking: on current models (e.g. claude-sonnet-5) adaptive
     # thinking is ON by default, and it consumes the max_tokens budget — which left
@@ -372,7 +394,8 @@ def _generate(client, model, slim, date_label):
             "content": (f"Today is {date_label}. Use only the M/D part in the header line. "
                         f"Apply the RECENCY rule against today's weekday: drop developments "
                         f"whose event is two or more days before today. Here are {len(slim)} "
-                        f"candidate items as JSON:\n\n{json.dumps(slim, ensure_ascii=False)}"),
+                        f"candidate items as JSON:\n\n{json.dumps(slim, ensure_ascii=False)}"
+                        + (f"\n\n{feedback}" if feedback else "")),
         }],
     )
     try:
@@ -436,8 +459,9 @@ def build_brief():
     # failure retry with a stronger model (fast first, then escalate).
     attempts = [FAST_MODEL] + [PRIMARY_MODEL] * (MAX_ATTEMPTS - 1)
     brief_md, used_model, last_critical = "", FAST_MODEL, []
+    drafts, feedback = [], None            # every rejected draft, kept for the repair fallback
     for i, model in enumerate(attempts, start=1):
-        brief_md, used_model = _generate(client, model, slim, date_label), model
+        brief_md, used_model = _generate(client, model, slim, date_label, feedback), model
         critical, warnings = validate.validate_brief(brief_md, slim)
         for w in warnings:
             print(f"  [validate] warning: {w}")
@@ -446,27 +470,41 @@ def build_brief():
                 print(f"  [validate] passed on attempt {i} (model={model})")
             break
         last_critical = critical
+        drafts.append(brief_md)
+        feedback = _retry_feedback(critical)
         print(f"  [validate] attempt {i} (model={model}) FAILED: {critical}")
         if i < len(attempts):
             print(f"  [validate] regenerating with {attempts[i]} ...")
     else:
-        # Retries exhausted. Rather than hard-fail the whole run, repair the last
-        # attempt by dropping only the bullets with unverifiable links (upholds
-        # SOURCE-OR-SKIP), then ship if the remainder is still a usable brief.
-        repaired = validate.repair_brief(brief_md, slim)
-        rc, rw = validate.validate_brief(repaired, slim)
-        blocking = [c for c in rc if "not in the collected input" not in c]
-        if repaired and not blocking:
-            for w in rw:
+        # Retries exhausted. Rather than hard-fail the whole run, repair a draft by dropping
+        # only the bullets with unverifiable links (upholds SOURCE-OR-SKIP), then ship the
+        # best repaired draft that is still a usable brief. EVERY draft is a candidate, not
+        # just the last: the last one can be the worst (on 2026-12-18 it was link-free), and
+        # picking the repaired draft that keeps the most linked bullets keeps the most news.
+        best = None
+        for draft in drafts:
+            repaired = validate.repair_brief(draft, slim)
+            rc, rw = validate.validate_brief(repaired, slim)
+            if repaired and not rc:
+                linked, _ = validate.link_coverage(repaired)
+                if best is None or linked > best[0]:
+                    best = (linked, repaired, rw)
+        if best:
+            for w in best[2]:
                 print(f"  [validate] warning (post-repair): {w}")
-            print(f"  [validate] repaired after {len(attempts)} attempts "
-                  f"(dropped items with unverifiable links)")
-            brief_md = repaired
+            print(f"  [validate] repaired best of {len(drafts)} drafts "
+                  f"(dropped items with unverifiable links; {best[0]} linked items kept)")
+            brief_md = best[1]
         else:
             raise RuntimeError(
                 f"Brief failed validation after {len(attempts)} attempts and repair: "
                 f"{last_critical}"
             )
+
+    # Ship the collector's own URL for every link: a link the model copied but trimmed (a
+    # dropped ?utm_source=rss tail, a trailing slash) passed validation by normalization, and
+    # this puts the exact input URL back so the link behaves like every other one.
+    brief_md = validate.canonicalize_links(brief_md, slim)
 
     # Enforce the house rule against "claim" mechanically (the prompt asks for it, but the
     # model still slips; this rewrites the reporting-verb uses to a neutral verb).
@@ -525,6 +563,12 @@ def _selftest():
     # An all-placeholder assembly from a content-bearing draft is the failure signature.
     empty = ensure_sections("**title**\nUS\n- a real bullet [x](https://x.com/a/1)")
     assert _real_bullets(empty) == 0 and _real_bullets("- a real bullet [x](u)") == 1
+    # A retry is told WHY the last draft was rejected, and how to fix a bad or missing link.
+    fb = _retry_feedback(["1 link(s) not in the collected input (possible fabrication): "
+                          "['https://www.reuters.com/x']"])
+    assert "REJECTED" in fb and "reuters.com/x" in fb, fb
+    assert "character for character" in fb and "hyperlink on its main verb" in fb, fb
+
     print("digest.py self-test passed")
 
 

@@ -96,13 +96,20 @@ brief's own date. Many are duplicate reports of the same event from different ou
 6. **Sourcing:** if a cluster has two or more independent outlets, it is corroborated; pick
    the strongest source for the link. If an item rests on a single source and is
    load-bearing (a death toll, a strike, an official position), append ` [single-source]`.
-7. **Prestige (source tiers):** prefer the strongest available outlet. Tier one — Reuters,
+7. **Prestige (source tiers):** among the items you were given, prefer the strongest outlet
+   (see rule 8: only ever an item's own URL). Tier one — Reuters,
    Al Jazeera, Axios, The Wall Street Journal, The New York Times. Tier two — The National,
    L'Orient Today, The Times of Israel, Haaretz, and U.S. Treasury or State Department
    statements. Tier three — The Washington Post, Asharq Al-Awsat, Syria's SANA, Al-Monitor.
    Do not drop a genuinely significant development a tier-one or tier-two outlet reported.
-8. **Only use URLs present in the input.** Never invent a link, a quote, a number, or an
-   event not present in an item's title or summary.
+8. **Links.** Every news bullet **must** carry exactly one Markdown hyperlink on its main
+   verb, and the URL must be copied **exactly, character for character,** from the `url` field
+   of an item in the input, query string included. Never build, shorten, guess, or "upgrade"
+   a URL: if the only item for a story is an al-monitor.com URL, link that URL even though a
+   tier-one outlet probably also covered it, because a URL you were not given is a fabricated
+   link and the whole draft is rejected. A bullet with no link is also rejected. If you cannot
+   link a story to a URL you were given, leave the story out. Never invent a link, a quote, a
+   number, or an event not present in an item's title or summary.
 
 The pipeline appends a curated **"Dates ahead"** section (upcoming anniversaries and
 deadlines) after the brief automatically — you do not write it, and you must not invent
@@ -139,11 +146,17 @@ mechanically enforced, not just requested:
 
 - **Stub guard** — an empty or very short brief is rejected (catches truncated output).
 - **SOURCE-OR-SKIP** — every linked URL must have appeared in the collected input; a link
-  that wasn't in the input is treated as a fabrication and fails the brief.
+  that wasn't in the input is treated as a fabrication and fails the brief. URLs are compared
+  after dropping tracking parameters (`?utm_source=...`) and a trailing slash, so a link the
+  model copied but trimmed is accepted and rewritten to the exact input URL.
+- **Links required** — fewer than half of the news bullets carrying a hyperlink fails the
+  brief. The check above passes vacuously on a brief with no links at all, which is how a
+  link-free brief shipped on 2026-12-18.
 - **Header** — the brief must open with the house header line.
 
-If retries are exhausted, the tool repairs the last draft by dropping only the bullets whose
-links are unverifiable (rather than failing the whole run), then ships the rest.
+Each retry is told why the previous draft was rejected. If retries are exhausted, the tool
+repairs every rejected draft by dropping only the bullets whose links are unverifiable (rather
+than failing the whole run) and ships the repaired draft that keeps the most linked bullets.
 
-Warnings (item count outside 15–40, use of "claim", no prestige outlet in the day's input)
-are logged for the reviewer but do not block delivery.
+Warnings (item count outside 15–40, under 90 percent of bullets linked, use of "claim", no
+prestige outlet in the day's input) are logged for the reviewer but do not block delivery.
