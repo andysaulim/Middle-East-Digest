@@ -351,3 +351,4 @@
 {"date": "2026-12-28", "run_at": "2026-12-28T10:14:44-05:00", "sent": true, "api_calls": 1, "input_tokens": 123925, "output_tokens": 10386, "cache_write_tokens": 0, "cache_read_tokens": 0, "est_cost_usd": 0.8793}
 {"date": "2026-12-29", "run_at": "2026-12-29T10:11:05-05:00", "sent": true, "api_calls": 1, "input_tokens": 93381, "output_tokens": 6040, "cache_write_tokens": 0, "cache_read_tokens": 0, "est_cost_usd": 0.6179}
 {"date": "2026-12-30", "run_at": "2026-12-30T10:11:44-05:00", "sent": true, "api_calls": 1, "input_tokens": 92113, "output_tokens": 7073, "cache_write_tokens": 0, "cache_read_tokens": 0, "est_cost_usd": 0.6374}
+{"date": "2026-12-31", "run_at": "2026-12-31T10:11:35-05:00", "sent": true, "api_calls": 1, "input_tokens": 90812, "output_tokens": 6654, "cache_write_tokens": 0, "cache_read_tokens": 0, "est_cost_usd": 0.6204}
